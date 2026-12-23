@@ -73,6 +73,8 @@ struct PanelView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Toggle("Match laptop brightness", isOn: $model.config.followLaptop)
+                .help("Profiles then leave brightness alone. Moving the brightness slider turns this off.")
             Toggle("Follow schedule", isOn: $model.config.scheduleEnabled)
                 .onChange(of: model.config.scheduleEnabled) { _ in model.checkSchedule() }
             if let end = model.pausedUntil {

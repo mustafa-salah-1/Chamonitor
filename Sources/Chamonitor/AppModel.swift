@@ -5,7 +5,12 @@ import ServiceManagement
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var config: Config { didSet { if config != oldValue { save() } } }
+    @Published var config: Config {
+        didSet {
+            if config != oldValue { save() }
+            if config.followLaptop != oldValue.followLaptop { followLaptopChanged() }
+        }
+    }
     @Published var brightness: Double = 50
     @Published var contrast: Double = 50
     @Published var warmth: Double = 0
@@ -32,6 +37,9 @@ final class AppModel: ObservableObject {
     // One command at a time: the monitor can't handle overlapping requests.
     private let queue = DispatchQueue(label: "monitor-commands")
     private var timer: Timer?
+    private var follower = LaptopFollower()
+    private var followTimer: Timer?
+    private var isSendingLaptopLevel = false
     private var lastRule: ScheduleRule?
     private var canSave = true
     private var screens: [String] = []
@@ -56,6 +64,7 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        followLaptopChanged()
         hotKeys = HotKeys { [weak self] in self?.handle($0) }
         screens = Self.screenLayout()
         observers = [
@@ -91,6 +100,7 @@ final class AppModel: ObservableObject {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             self.dimmer.reapply()
+            self.follower.reset()
             self.refresh()
         }
     }
@@ -130,12 +140,14 @@ final class AppModel: ObservableObject {
     private func startDimming() {
         guard !isDimming else { return }
         isDimming = true
+        follower.reset()
         brightness = Double(softLevel)
     }
 
     private func stopDimming() {
         guard isDimming else { return }
         isDimming = false
+        follower.reset()
         softLevel = 100
         updatePicture(animated: true)
     }
@@ -183,6 +195,36 @@ final class AppModel: ObservableObject {
     private func tick() {
         if let end = pausedUntil, end <= Date() { resume() }
         checkSchedule()
+    }
+
+    // MARK: Following the laptop's screen
+
+    private func followLaptopChanged() {
+        followTimer?.invalidate()
+        followTimer = nil
+        guard config.followLaptop else { return }
+        follower.reset()
+        // macOS doesn't announce brightness changes, so look twice a second.
+        followTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.followLaptop() }
+        }
+        followLaptop()
+    }
+
+    private func followLaptop() {
+        guard config.followLaptop, pausedUntil == nil, !isSendingLaptopLevel,
+              let level = follower.next(LaptopScreen.brightness(), display: config.display)
+        else { return }
+        if isDimming { dim(to: level); return }
+        isSendingLaptopLevel = true
+        perform({ try $0.set(.luminance, to: level, display: $1) }, then: {
+            self.isSendingLaptopLevel = false
+            self.brightness = Double(level)
+            self.known.insert(.luminance)
+        }, failed: {
+            self.isSendingLaptopLevel = false
+            self.fallBack(after: $0, to: level)
+        })
     }
 
     // MARK: Following apps
@@ -269,6 +311,8 @@ final class AppModel: ObservableObject {
 
     private func apply(_ profile: Profile, includeInput: Bool, markActive: UUID?? = nil) {
         let activeID = markActive ?? profile.id
+        var profile = profile
+        if config.followLaptop { profile.brightness = nil }
         warmth = Double(profile.warmth ?? 0)
         if isDimming {
             activeProfileID = activeID
@@ -299,6 +343,8 @@ final class AppModel: ObservableObject {
     func set(_ control: Control, to value: Double) {
         changedByHand()
         activeProfileID = nil
+        // Otherwise the laptop would soon undo a brightness chosen by hand.
+        if control == .luminance { config.followLaptop = false }
         let level = Int(value)
         if isDimming {
             if control == .luminance { dim(to: level, animated: false) }

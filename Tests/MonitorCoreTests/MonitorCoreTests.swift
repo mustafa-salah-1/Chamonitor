@@ -170,6 +170,20 @@ final class MonitorCoreTests: XCTestCase {
         XCTAssertTrue(config.scheduleEnabled)
         XCTAssertEqual(config.appRules, [])
         XCTAssertNil(config.place)
+        XCTAssertFalse(config.followLaptop)
+    }
+
+    func testFollowsLaptopOnlyWhenSomethingChanged() {
+        var f = LaptopFollower()
+        XCTAssertNil(f.next(nil, display: nil))
+        XCTAssertEqual(f.next(0.5, display: nil), 50)
+        XCTAssertNil(f.next(0.501, display: nil))
+        XCTAssertNil(f.next(nil, display: nil))
+        XCTAssertEqual(f.next(0.5, display: "2"), 50)
+        XCTAssertEqual(f.next(1.2, display: "2"), 100)
+        f.reset()
+        XCTAssertEqual(f.next(1, display: "2"), 100)
+        XCTAssertNil(f.next(.nan, display: "2"))
     }
 
     func testScheduleWrapsPastMidnight() {

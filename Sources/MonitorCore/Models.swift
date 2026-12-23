@@ -53,16 +53,20 @@ public struct Config: Codable, Equatable, Sendable {
     public var appRules: [AppRule]
     /// Where to work out sunrise and sunset for.
     public var place: Place?
+    /// Keeps the monitor at the same brightness as the laptop's own screen.
+    public var followLaptop: Bool
 
     public init(profiles: [Profile], rules: [ScheduleRule] = [],
                 scheduleEnabled: Bool = false, display: String? = nil,
-                appRules: [AppRule] = [], place: Place? = nil) {
+                appRules: [AppRule] = [], place: Place? = nil,
+                followLaptop: Bool = false) {
         self.profiles = profiles
         self.rules = rules
         self.scheduleEnabled = scheduleEnabled
         self.display = display
         self.appRules = appRules
         self.place = place
+        self.followLaptop = followLaptop
     }
 
     /// Written by hand so files from older versions, without app rules, still load.
@@ -74,6 +78,7 @@ public struct Config: Codable, Equatable, Sendable {
         display = try c.decodeIfPresent(String.self, forKey: .display)
         appRules = try c.decodeIfPresent([AppRule].self, forKey: .appRules) ?? []
         place = try c.decodeIfPresent(Place.self, forKey: .place)
+        followLaptop = try c.decodeIfPresent(Bool.self, forKey: .followLaptop) ?? false
     }
 
     public static var starter: Config {
